@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lista Turbo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @keyframes pulse-custom {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.7; transform: scale(0.95); }
+        }
+        .splash-screen {
+            position: fixed;
+            inset: 0;
+            background: #4f46e5; /* indigo-600 */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            transition: opacity 0.5s ease-out, visibility 0.5s;
+        }
+        .splash-logo {
+            animation: pulse-custom 1.5s infinite ease-in-out;
+        }
+        .loading-bar-container {
+            width: 200px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 99px;
+            margin-top: 24px;
+            overflow: hidden;
+        }
+        .loading-bar-fill {
+            height: 100%;
+            background: #fde047; /* yellow-300 */
+            width: 0%;
+            transition: width 4s linear;
+        }
+        body.loaded .splash-screen {
+            opacity: 0;
+            visibility: hidden;
+        }
+    </style>
+</head>
+<body class="bg-slate-100">
+
+    <!-- Tela de Load (4 segundos) -->
+    <div id="splash" class="splash-screen">
+        <div class="splash-logo">
+            <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#fde047" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        </div>
+        <h1 style="color: white; font-weight: 900; margin-top: 16px; letter-spacing: -0.05em; text-transform: uppercase; font-style: italic;">Lista Turbo</h1>
+        <div class="loading-bar-container">
+            <div id="progress-fill" class="loading-bar-fill"></div>
+        </div>
+    </div>
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        
+        // Mock das funções da Lucide para ambiente browser direto
+        const Plus = () => <i data-lucide="plus"></i>;
+        const ShoppingCart = () => <i data-lucide="shopping-cart"></i>;
+        const Trash2 = () => <i data-lucide="trash-2"></i>;
+        const CheckCircle2 = () => <i data-lucide="check-circle-2"></i>;
+        const Circle = () => <i data-lucide="circle"></i>;
+        const BrainCircuit = () => <i data-lucide="brain-circuit"></i>;
+        const Loader2 = ({className}) => <i data-lucide="loader-2" class={className}></i>;
+        const ChevronDown = () => <i data-lucide="chevron-down"></i>;
+        const ChevronUp = () => <i data-lucide="chevron-up"></i>;
+        const Zap = ({className}) => <i data-lucide="zap" class={className}></i>;
+
+        const apiKey = ""; 
+
+        const App = () => {
+          const [input, setInput] = useState('');
+          const [loading, setLoading] = useState(false);
+          const [categories, setCategories] = useState({
+            "Hortifruti": [], "Açougue": [], "Bebidas": [], "Geral": [],
+            "Padaria": [], "Limpeza": [], "Higiene": [], "Mercearia": [], "Laticínios": []
+          });
+          const [expanded, setExpanded] = useState({ "Hortifruti": true, "Açougue": true, "Geral": true });
+
+          useEffect(() => {
+            // Inicializa ícones após render
+            lucide.createIcons();
+          }, []);
+
+          useEffect(() => {
+            // Re-inicializa ícones quando a lista muda
+            lucide.createIcons();
+          }, [categories, expanded, loading]);
+
+          const quickMap = {
+            'banana': 'Hortifruti', 'maçã': 'Hortifruti', 'alface': 'Hortifruti', 'tomate': 'Hortifruti',
+            'carne': 'Açougue', 'frango': 'Açougue', 'picanha': 'Açougue', 'maminha': 'Açougue', 'alcatra': 'Açougue',
+            'coca': 'Bebidas', 'pepsi': 'Bebidas', 'fanta': 'Bebidas', 'guaraná': 'Bebidas', 'cerveja': 'Bebidas', 'suco': 'Bebidas', 'vinho': 'Bebidas',
+            'danone': 'Laticínios', 'iogurte': 'Laticínios', 'pão': 'Padaria', 'bolo': 'Padaria',
+            'leite': 'Laticínios', 'queijo': 'Laticínios', 'manteiga': 'Laticínios',
+            'arroz': 'Mercearia', 'feijão': 'Mercearia',
+            'sabão': 'Limpeza', 'detergente': 'Limpeza', 'amaciante': 'Limpeza',
+            'camisinha': 'Higiene', 'preservativo': 'Higiene', 'shampoo': 'Higiene', 'sabonete': 'Higiene'
+          };
+
+          const fetchWithRetry = async (url, options, retries = 3, backoff = 500) => {
+            try {
+              const response = await fetch(url, options);
+              if (!response.ok) throw new Error(`Erro HTTP! status: ${response.status}`);
+              return await response.json();
+            } catch (err) {
+              if (retries > 0) {
+                await new Promise(resolve => setTimeout(resolve, backoff));
+                return fetchWithRetry(url, options, retries - 1, backoff * 2);
+              }
+              throw err;
+            }
+          };
+
+          const processItem = async (text) => {
+            const lowerText = text.toLowerCase().trim();
+            for (const key in quickMap) {
+              if (lowerText.includes(key)) {
+                addItemToState(quickMap[key], text);
+                setInput('');
+                return;
+              }
+            }
+
+            setLoading(true);
+            const systemPrompt = `Você é um organizador de listas de supermercado de alta precisão.
+            REGRAS:
+            - Frutas/Legumes -> "Hortifruti".
+            - Carnes -> "Açougue".
+            - Refris/Marcas (Pepsi, Coca) -> "Bebidas".
+            - Higiene/Limpeza NUNCA são "Mercearia".
+            1. PROIBIDO usar a categoria "Geral" no JSON.
+            2. Identifique marcas (ex: "Danone" -> "Laticínios").
+            Retorne APENAS JSON: {"category": "Nome", "item": "Nome"}`;
+
+            try {
+              const result = await fetchWithRetry(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    contents: [{ parts: [{ text: text }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    generationConfig: { 
+                      responseMimeType: "application/json",
+                      responseSchema: {
+                        type: "object",
+                        properties: { category: { type: "string" }, item: { type: "string" } },
+                        required: ["category", "item"]
+                      }
+                    }
+                  })
+                }
+              );
+              const data = JSON.parse(result.candidates[0].content.parts[0].text);
+              addItemToState(data.category, data.item);
+            } catch (err) {
+              addItemToState("Mercearia", text);
+            } finally {
+              setLoading(false);
+              setInput('');
+            }
+          };
+
+          const addItemToState = (category, itemName) => {
+            setCategories(prev => {
+              const newCats = { ...prev };
+              const itemId = Math.random().toString(36).substr(2, 9);
+              const newItem = { name: itemName, completed: false, id: itemId };
+              if (!newCats[category]) { newCats[category] = []; setExpanded(e => ({ ...e, [category]: true })); }
+              const existsInCat = newCats[category].some(i => i.name.toLowerCase() === itemName.toLowerCase());
+              if (!existsInCat) { newCats[category] = [...newCats[category], newItem]; }
+              if (category !== "Geral") {
+                const existsInGeral = newCats["Geral"].some(i => i.name.toLowerCase() === itemName.toLowerCase());
+                if (!existsInGeral) { newCats["Geral"] = [...newCats["Geral"], { ...newItem, originalCategory: category }]; }
+              }
+              return newCats;
+            });
+          };
+
+          const toggleItem = (id, name) => {
+            setCategories(prev => {
+              const newCats = { ...prev };
+              const lowerName = name.toLowerCase();
+              Object.keys(newCats).forEach(cat => {
+                newCats[cat] = newCats[cat].map(item => (item.id === id || item.name.toLowerCase() === lowerName) ? { ...item, completed: !item.completed } : item);
+              });
+              return newCats;
+            });
+          };
+
+          const deleteItem = (id, name) => {
+            setCategories(prev => {
+              const newCats = { ...prev };
+              const lowerName = name.toLowerCase();
+              Object.keys(newCats).forEach(cat => {
+                newCats[cat] = newCats[cat].filter(item => item.id !== id && item.name.toLowerCase() !== lowerName);
+              });
+              return newCats;
+            });
+          };
+
+          const handleSubmit = (e) => { e.preventDefault(); if (input.trim() && !loading) processItem(input.trim()); };
+
+          const activeCategories = Object.entries(categories)
+            .filter(([_, items]) => items.length > 0)
+            .sort((a, b) => (a[0] === 'Geral' ? 1 : b[0] === 'Geral' ? -1 : 0));
+
+          return (
+            <div className="min-h-screen pb-12">
+              <header className="bg-indigo-600 text-white p-6 shadow-lg sticky top-0 z-30">
+                <div className="max-w-md mx-auto flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Zap className="w-6 h-6 text-yellow-300 fill-current" />
+                    <h1 className="text-xl font-black italic tracking-tighter uppercase">Lista Turbo</h1>
+                  </div>
+                  {loading && <Loader2 className="w-5 h-5 animate-spin text-indigo-200" />}
+                </div>
+              </header>
+
+              <main className="max-w-md mx-auto p-4">
+                <form onSubmit={handleSubmit} className="mb-6 sticky top-24 z-20">
+                  <div className="relative group">
+                    <input
+                      type="text"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      placeholder="O que vamos comprar?"
+                      className="w-full p-5 rounded-2xl border-none shadow-xl focus:ring-4 focus:ring-indigo-500/20 outline-none transition-all text-lg bg-white"
+                      disabled={loading}
+                    />
+                    <button type="submit" disabled={loading || !input.trim()} className="absolute right-2 top-2 bottom-2 bg-indigo-600 text-white px-5 rounded-xl disabled:bg-slate-300 flex items-center justify-center transition-transform active:scale-95">
+                      {loading ? <Loader2 className="w-6 h-6 animate-spin" /> : <Plus />}
+                    </button>
+                  </div>
+                </form>
+
+                <div className="space-y-4">
+                  {activeCategories.map(([category, items]) => (
+                    <section key={category} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                      <button onClick={() => setExpanded(prev => ({...prev, [category]: !prev[category]}))} className={`w-full flex items-center justify-between p-4 text-xs font-black uppercase tracking-widest ${category === 'Geral' ? 'bg-amber-50 text-amber-700' : 'bg-slate-50 text-slate-500'}`}>
+                        <span className="flex items-center gap-2">
+                          {category === 'Geral' && <ShoppingCart />}
+                          {category} <span className="ml-1 opacity-50">({items.length})</span>
+                        </span>
+                        {expanded[category] ? <ChevronUp /> : <ChevronDown />}
+                      </button>
+                      {expanded[category] && (
+                        <ul className="divide-y divide-slate-100">
+                          {items.map((item) => (
+                            <li key={item.id} className="flex items-center justify-between p-4 hover:bg-slate-50">
+                              <div className="flex items-center gap-4 cursor-pointer flex-1" onClick={() => toggleItem(item.id, item.name)}>
+                                {item.completed ? <CheckCircle2 /> : <Circle />}
+                                <div className="flex flex-col">
+                                  <span className={`${item.completed ? 'line-through text-slate-400 font-normal' : 'text-slate-700 font-semibold'} text-base`}>{item.name}</span>
+                                  {category === 'Geral' && item.originalCategory && <span className="text-[10px] text-slate-400 uppercase font-bold tracking-tight">Setor: {item.originalCategory}</span>}
+                                </div>
+                              </div>
+                              <button onClick={() => deleteItem(item.id, item.name)} className="text-slate-300 hover:text-red-500 p-2"><Trash2 /></button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  ))}
+                  {activeCategories.length === 0 && !loading && (
+                    <div className="text-center py-20 opacity-30">
+                      <ShoppingCart />
+                      <p className="mt-2">Sua lista está vazia!</p>
+                    </div>
+                  )}
+                </div>
+              </main>
+
+              {loading && (
+                <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 z-50">
+                  <BrainCircuit className="w-5 h-5 text-indigo-400 animate-pulse" />
+                  <span className="text-sm font-bold tracking-widest uppercase">IA Organizando...</span>
+                </div>
+              )}
+            </div>
+          );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+
+        // Lógica do Splash fora do React para garantir os 4 segundos cravados
+        window.onload = () => {
+            const fill = document.getElementById('progress-fill');
+            fill.style.width = '100%';
+            
+            setTimeout(() => {
+                document.body.classList.add('loaded');
+                // Remove o elemento do DOM após a transição para economizar memória
+                setTimeout(() => {
+                    document.getElementById('splash').remove();
+                }, 500);
+            }, 4000);
+        };
+    </script>
+</body>
+</html>
+
+```
